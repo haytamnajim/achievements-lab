@@ -19,30 +19,46 @@ jobs:
         with:
           script: |
             const sleep = ms => new Promise(r => setTimeout(r, ms));
+            async function retry(label, fn, tries = 6) {
+              for (let t = 1; t <= tries; t++) {
+                try { return await fn(); } catch (e) {
+                  console.log(`retry ${t}/${tries} ${label}: ${e.status || ''} ${e.message}`);
+                  if (t === tries) throw e;
+                  await sleep(3000 * t);
+                }
+              }
+            }
             const n = parseInt(process.env.COUNT || '1', 10);
             const owner = context.repo.owner;
             const repo = context.repo.repo;
+            let done = 0;
             for (let i = 1; i <= n; i++) {
-              const ref = await github.rest.git.getRef({owner, repo, ref: 'heads/main'});
-              await sleep(600);
-              const baseSha = ref.data.object.sha;
-              const stamp = new Date().toISOString().replace(/[-:.TZ]/g, '') + '-' + i;
-              const branch = `bot-pair-${stamp}`;
-              const filePath = `entries/bot-pair-${stamp}.md`;
-              const blob = await github.rest.git.createBlob({owner, repo, content: `# Bot pair entry ${stamp}\n`, encoding: 'utf-8'});
-              await sleep(600);
-              const baseCommit = await github.rest.git.getCommit({owner, repo, commit_sha: baseSha});
-              const tree = await github.rest.git.createTree({owner, repo, base_tree: baseCommit.data.tree.sha, tree: [{path: filePath, mode: '100644', type: 'blob', sha: blob.data.sha}]});
-              await sleep(600);
-              const message = `Add bot pair entry ${stamp}\n\nCo-authored-by: Haytam Najim <155264953+haytamnajim@users.noreply.github.com>`;
-              const now = new Date().toISOString();
-              const commit = await github.rest.git.createCommit({owner, repo, message, tree: tree.data.sha, parents: [baseSha], author: {name: 'github-actions[bot]', email: '41898282+github-actions[bot]@users.noreply.github.com', date: now}, committer: {name: 'github-actions[bot]', email: '41898282+github-actions[bot]@users.noreply.github.com', date: now}});
-              await sleep(600);
-              await github.rest.git.createRef({owner, repo, ref: `refs/heads/${branch}`, sha: commit.data.sha});
-              await sleep(600);
-              const pr = await github.rest.pulls.create({owner, repo, title: `Bot pair entry ${stamp}`, head: branch, base: 'main', body: 'Bot-authored commit with human co-author'});
-              await sleep(1200);
-              const merge = await github.rest.pulls.merge({owner, repo, pull_number: pr.data.number, merge_method: 'merge'});
-              console.log(`#${i}/${n} PR ${pr.data.number} merged=${merge.data.merged}`);
+              try {
+                const ref = await retry('getRef', () => github.rest.git.getRef({owner, repo, ref: 'heads/main'}));
+                await sleep(600);
+                const baseSha = ref.data.object.sha;
+                const stamp = new Date().toISOString().replace(/[-:.TZ]/g, '') + '-' + i;
+                const branch = `bot-pair-${stamp}`;
+                const filePath = `entries/bot-pair-${stamp}.md`;
+                const blob = await retry('createBlob', () => github.rest.git.createBlob({owner, repo, content: `# Bot pair entry ${stamp}\n`, encoding: 'utf-8'}));
+                await sleep(600);
+                const baseCommit = await retry('getCommit', () => github.rest.git.getCommit({owner, repo, commit_sha: baseSha}));
+                const tree = await retry('createTree', () => github.rest.git.createTree({owner, repo, base_tree: baseCommit.data.tree.sha, tree: [{path: filePath, mode: '100644', type: 'blob', sha: blob.data.sha}]}));
+                await sleep(600);
+                const message = `Add bot pair entry ${stamp}\n\nCo-authored-by: Haytam Najim <155264953+haytamnajim@users.noreply.github.com>`;
+                const now = new Date().toISOString();
+                const commit = await retry('createCommit', () => github.rest.git.createCommit({owner, repo, message, tree: tree.data.sha, parents: [baseSha], author: {name: 'github-actions[bot]', email: '41898282+github-actions[bot]@users.noreply.github.com', date: now}, committer: {name: 'github-actions[bot]', email: '41898282+github-actions[bot]@users.noreply.github.com', date: now}}));
+                await sleep(600);
+                await retry('createRef', () => github.rest.git.createRef({owner, repo, ref: `refs/heads/${branch}`, sha: commit.data.sha}));
+                await sleep(600);
+                const pr = await retry('pulls.create', () => github.rest.pulls.create({owner, repo, title: `Bot pair entry ${stamp}`, head: branch, base: 'main', body: 'Bot-authored commit with human co-author'}));
+                await sleep(1200);
+                const merge = await retry('pulls.merge', () => github.rest.pulls.merge({owner, repo, pull_number: pr.data.number, merge_method: 'merge'}));
+                done++;
+                console.log(`#${i}/${n} PR ${pr.data.number} merged=${merge.data.merged} (done=${done})`);
+              } catch (e) {
+                console.log(`FAILED iteration ${i}: ${e.status || ''} ${e.message}`);
+              }
               await sleep(1200);
             }
+            console.log(`BATCH COMPLETE: ${done}/${n} merged`);

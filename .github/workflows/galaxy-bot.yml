@@ -8,6 +8,10 @@ on:
         required: false
       accept_comment:
         required: false
+      accept_comments:
+        required: false
+      count:
+        required: false
 
 permissions:
   contents: write
@@ -22,13 +26,24 @@ jobs:
           TITLE: ${{ inputs.title }}
           BODY: ${{ inputs.body }}
           ACCEPT: ${{ inputs.accept_comment }}
+          ACCEPT_COMMENTS: ${{ inputs.accept_comments }}
+          COUNT: ${{ inputs.count }}
         with:
           script: |
-            const { TITLE, BODY, ACCEPT } = process.env;
-            if (ACCEPT) {
-              const res = await github.graphql(`mutation($id: ID!) { markDiscussionCommentAsAnswer(input: {id: $id}) { discussion { id isAnswered } } }`, { id: ACCEPT });
-              console.log('accepted', JSON.stringify(res));
+            const sleep = ms => new Promise(r => setTimeout(r, ms));
+            const { TITLE, BODY, ACCEPT, ACCEPT_COMMENTS, COUNT } = process.env;
+            const acceptList = (ACCEPT_COMMENTS || ACCEPT || '').split(/[\s,]+/).filter(Boolean);
+            if (acceptList.length) {
+              for (const id of acceptList) {
+                const res = await github.graphql(`mutation($id: ID!) { markDiscussionCommentAsAnswer(input: {id: $id}) { discussion { id isAnswered } } }`, { id });
+                console.log('accepted', id, JSON.stringify(res));
+                await sleep(1500);
+              }
             } else {
-              const res = await github.graphql(`mutation($repoId: ID!, $categoryId: ID!, $title: String!, $body: String!) { createDiscussion(input: {repositoryId: $repoId, categoryId: $categoryId, title: $title, body: $body}) { discussion { id number url } } }`, { repoId: 'R_kgDOWllhRQ', categoryId: 'DIC_kwDOWllhRc4DOn8j', title: TITLE || 'Question', body: BODY || 'Question body' });
-              console.log('created', JSON.stringify(res));
+              const n = parseInt(COUNT || '1', 10);
+              for (let i = 1; i <= n; i++) {
+                const res = await github.graphql(`mutation($repoId: ID!, $categoryId: ID!, $title: String!, $body: String!) { createDiscussion(input: {repositoryId: $repoId, categoryId: $categoryId, title: $title, body: $body}) { discussion { id number url } } }`, { repoId: 'R_kgDOWllhRQ', categoryId: 'DIC_kwDOWllhRc4DOn8j', title: `${TITLE || 'Question'} ${i}`, body: BODY || 'Question body' });
+                console.log('created', JSON.stringify(res));
+                await sleep(1500);
+              }
             }

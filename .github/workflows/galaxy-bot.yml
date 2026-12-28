@@ -1,4 +1,4 @@
-name: galaxy-bot
+﻿name: galaxy-bot
 on:
   workflow_dispatch:
     inputs:
@@ -26,7 +26,7 @@ jobs:
           script: |
             const { TITLE, BODY, ACCEPT } = process.env;
             if (ACCEPT) {
-              const res = await github.graphql(`mutation($id: ID!) { markDiscussionCommentAsAnswer(input: {id: $id}) { comment { id } } }`, { id: ACCEPT });
+              const res = await github.graphql(`mutation($id: ID!) { markDiscussionCommentAsAnswer(input: {id: $id}) { discussion { id isAnswered } } }`, { id: ACCEPT });
               console.log('accepted', JSON.stringify(res));
             } else {
               const res = await github.graphql(`mutation($repoId: ID!, $categoryId: ID!, $title: String!, $body: String!) { createDiscussion(input: {repositoryId: $repoId, categoryId: $categoryId, title: $title, body: $body}) { discussion { id number url } } }`, { repoId: 'R_kgDOWllhRQ', categoryId: 'DIC_kwDOWllhRc4DOn8j', title: TITLE || 'Question', body: BODY || 'Question body' });

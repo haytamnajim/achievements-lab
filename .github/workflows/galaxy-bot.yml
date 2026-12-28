@@ -1,0 +1,34 @@
+name: galaxy-bot
+on:
+  workflow_dispatch:
+    inputs:
+      title:
+        required: false
+      body:
+        required: false
+      accept_comment:
+        required: false
+
+permissions:
+  contents: write
+  discussions: write
+
+jobs:
+  bot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        env:
+          TITLE: ${{ inputs.title }}
+          BODY: ${{ inputs.body }}
+          ACCEPT: ${{ inputs.accept_comment }}
+        with:
+          script: |
+            const { TITLE, BODY, ACCEPT } = process.env;
+            if (ACCEPT) {
+              const res = await github.graphql(`mutation($id: ID!) { markDiscussionCommentAsAnswer(input: {id: $id}) { comment { id } } }`, { id: ACCEPT });
+              console.log('accepted', JSON.stringify(res));
+            } else {
+              const res = await github.graphql(`mutation($repoId: ID!, $categoryId: ID!, $title: String!, $body: String!) { createDiscussion(input: {repositoryId: $repoId, categoryId: $categoryId, title: $title, body: $body}) { discussion { id number url } } }`, { repoId: 'R_kgDOWllhRQ', categoryId: 'DIC_kwDOWllhRc4DOn8j', title: TITLE || 'Question', body: BODY || 'Question body' });
+              console.log('created', JSON.stringify(res));
+            }
